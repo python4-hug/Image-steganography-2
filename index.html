@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Image Steganography — LSB Encoder / Decoder</title>
+  <style>
+  	/* Simple, modern, responsive styles */
+:root{
+  --bg:#0f1724;
+  --card:#0b1220;
+  --accent:#6ee7b7;
+  --muted:#9aa7b2;
+  --glass: rgba(255,255,255,0.03);
+  --radius:14px;
+  --gap:14px;
+  --maxWidth:1100px;
+  --cardPadding:18px;
+  --shadow: 0 6px 18px rgba(3,6,23,0.6);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+}
+
+*{box-sizing:border-box}
+html,body{
+  height:100%;
+  margin:0;
+  background: linear-gradient(180deg,#071027 0%, #04111a 100%);
+  color:#e6eef3;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
+
+.container{
+  max-width:var(--maxWidth);
+  margin:28px auto;
+  padding:18px;
+}
+
+.brand{
+  text-align:center;
+  margin-bottom:18px;
+}
+.brand h1{
+  margin:0;
+  font-size:20px;
+  letter-spacing:0.6px;
+}
+.subtitle{
+  margin:6px 0 0 0;
+  color:var(--muted);
+  font-size:13px;
+}
+
+/* Card */
+.card{
+  background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+  border-radius:var(--radius);
+  padding:var(--cardPadding);
+  box-shadow: var(--shadow);
+  border: 1px solid rgba(255,255,255,0.03);
+}
+
+.row{
+  display:flex;
+  gap:var(--gap);
+  flex-wrap:wrap;
+}
+
+.col{
+  flex:1 1 320px;
+  min-width:260px;
+}
+
+/* form elements */
+.label{display:block;margin-bottom:6px;color:var(--muted);font-size:13px;}
+input[type="file"]{
+  display:block;
+  width:100%;
+  padding:10px 8px;
+  background:var(--glass);
+  border-radius:10px;
+  color:var(--muted);
+  border:1px dashed rgba(255,255,255,0.03);
+  margin-bottom:12px;
+}
+textarea{
+  width:100%;
+  resize:vertical;
+  min-height:100px;
+  max-height:260px;
+  padding:10px;
+  border-radius:10px;
+  border:1px solid rgba(255,255,255,0.03);
+  background: rgba(255,255,255,0.02);
+  color:inherit;
+  font-size:15px;
+}
+
+/* canvas preview */
+.img-wrap{
+  margin-top:8px;
+  background: rgba(255,255,255,0.02);
+  border-radius:10px;
+  padding:10px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+#canvas{
+  width:100%;
+  height:auto;
+  max-height:420px;
+  border-radius:8px;
+  display:block;
+  max-width:100%;
+  background:transparent;
+}
+
+/* buttons */
+.controls{
+  display:flex;
+  gap:10px;
+  margin-top:10px;
+  flex-wrap:wrap;
+}
+.btn{
+  border:0;
+  padding:10px 12px;
+  border-radius:10px;
+  cursor:pointer;
+  font-weight:600;
+  background: rgba(255,255,255,0.03);
+  color:inherit;
+  min-width:120px;
+}
+.btn.primary{
+  background: linear-gradient(90deg, #0ea5a1, #6ee7b7);
+  color:#042024;
+}
+.btn.ghost{
+  background:transparent;
+  border:1px solid rgba(255,255,255,0.04);
+}
+.info{
+  margin-top:12px;
+  color:var(--muted);
+  font-size:13px;
+  white-space:pre-wrap;
+}
+
+/* layout tweaks */
+.bottom{
+  margin-top:16px;
+  align-items:center;
+}
+.small{font-size:13px;color:var(--muted)}
+.right{text-align:right}
+
+/* responsiveness */
+@media (max-width:720px){
+  .row{flex-direction:column;}
+  .brand h1{font-size:18px}
+  .card{padding:14px}
+  .controls .btn{flex:1 1 auto; min-width:0}
+}
+  	</style>
+</head>
+<body>
+  <main class="container">
+    <header class="brand">
+      <h1>Image Steganography</h1>
+      <p class="subtitle">Hide text inside images (LSB). Works on PC, tablet & mobile.</p>
+    </header>
+
+    <section class="card">
+      <div class="row">
+        <div class="col">
+          <label class="label">1. Upload cover image</label>
+          <input id="imgInput" type="file" accept="image/*" />
+          <div class="img-wrap">
+            <canvas id="canvas" role="img" aria-label="Image canvas"></canvas>
+          </div>
+          <small class="hint">Canvas shows the image. The visual preview is responsive (CSS scaled) while actual pixel operations use canvas width/height.</small>
+        </div>
+
+        <div class="col">
+          <label class="label">2. Secret message</label>
+          <textarea id="secret" placeholder="Type your secret message here..." rows="6"></textarea>
+
+          <div class="controls">
+            <button id="encodeBtn" class="btn primary">Encode & Download</button>
+            <button id="decodeBtn" class="btn">Decode from image</button>
+            <button id="clearBtn" class="btn ghost">Clear</button>
+          </div>
+
+          <div class="info" id="info">No image loaded.</div>
+
+          <label class="label">3. Upload encoded image (to decode)</label>
+          <input id="encodedInput" type="file" accept="image/*" />
+        </div>
+      </div>
+
+      <div class="row bottom">
+        <div class="col small">
+          <small><strong>Note:</strong> Message size limited by image resolution.</small>
+        </div>
+
+        <div class="col small right">
+          <small>By: built with HTML • CSS • JS</small>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+  	/* Image Steganography (LSB) — vanilla JS
+   Features:
+   - Upload image -> drawn on canvas (canvas sized to natural pixels)
+   - Encode text (store length as 32-bit integer then message bits) into LSB of RGB
+   - Download encoded image
+   - Upload encoded image to decode
+   - Responsive preview via CSS scaling; actual canvas pixel ops use native resolution
+*/
+
+const imgInput = document.getElementById('imgInput');
+const encodedInput = document.getElementById('encodedInput');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const secretEl = document.getElementById('secret');
+const encodeBtn = document.getElementById('encodeBtn');
+const decodeBtn = document.getElementById('decodeBtn');
+const clearBtn = document.getElementById('clearBtn');
+const info = document.getElementById('info');
+
+let currentImage = new Image();
+
+function setInfo(text, isError = false) {
+  info.textContent = text;
+  info.style.color = isError ? '#ff9b9b' : '#9aa7b2';
+}
+
+/* Load selected image to canvas, preserving native resolution */
+function loadFileToCanvas(file, cb){
+  if(!file){ setInfo('No file selected.'); return; }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    currentImage = new Image();
+    currentImage.onload = () => {
+      // Set canvas pixel size to natural image size (important for steganography)
+      canvas.width = currentImage.naturalWidth;
+      canvas.height = currentImage.naturalHeight;
+      // Draw image into canvas
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(currentImage, 0, 0);
+      setInfo(`Loaded image: ${file.name} — ${canvas.width}×${canvas.height}px`);
+      if(cb) cb();
+    };
+    currentImage.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+imgInput.addEventListener('change', (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if(!f) return;
+  loadFileToCanvas(f);
+});
+
+encodedInput.addEventListener('change', (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if(!f) return;
+  loadFileToCanvas(f, () => {
+    setInfo('Encoded image loaded — press "Decode from image".');
+  });
+});
+
+/* Helper: text <-> bits */
+function textToBits(str){
+  // UTF-8 safe conversion
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode(str);
+  const bits = [];
+  for(let b of bytes){
+    for(let i=7;i>=0;i--){
+      bits.push((b >> i) & 1);
+    }
+  }
+  return bits;
+}
+
+function bitsToText(bits){
+  const bytes = [];
+  for(let i=0;i<bits.length;i+=8){
+    let byte = 0;
+    for(let j=0;j<8 && i+j<bits.length;j++){
+      byte = (byte<<1) | bits[i+j];
+    }
+    // if last byte is not full 8, shift appropriately
+    if((i+8) > bits.length){
+      // adjust left padding
+      const short = bits.length - i;
+      byte = byte << (8 - short);
+    }
+    bytes.push(byte);
+  }
+  // Trim any trailing zero bytes that might be padding - but we rely on stored length
+  const decoder = new TextDecoder();
+  return decoder.decode(new Uint8Array(bytes));
+}
+
+function numberToBits(num, bits = 32){
+  const out = new Array(bits).fill(0);
+  for(let i = bits - 1; i >= 0; i--){
+    out[i] = num & 1;
+    num = num >>> 1;
+  }
+  return out;
+}
+
+function bitsToNumber(bits){
+  let n = 0;
+  for(let i=0;i<bits.length;i++){
+    n = (n << 1) | bits[i];
+  }
+  return n >>> 0;
+}
+
+/* Encode function using LSB on R,G,B channels in sequence */
+function encodeMessageToCanvas(message){
+  if(!canvas.width || !canvas.height){
+    setInfo('No image on canvas to encode into.', true);
+    return false;
+  }
+  const imgData = ctx.getImageData(0,0,canvas.width,canvas.height);
+  const data = imgData.data; // Uint8ClampedArray, RGBA sequence
+
+  // Prepare bits: [32-bit length][message bits]
+  const messageBits = textToBits(message);
+  const messageLengthBytes = Math.ceil(messageBits.length / 8);
+  const lengthBits = numberToBits(messageLengthBytes, 32); // store message length in bytes
+  const payload = lengthBits.concat(messageBits);
+
+  // capacity: we can store 1 bit per color channel (R,G,B) per pixel -> 3 bits per pixel
+  const capacityBits = canvas.width * canvas.height * 3;
+  if(payload.length > capacityBits){
+    setInfo(`Message too long. Capacity: ${Math.floor(capacityBits/8)} bytes, required: ${messageLengthBytes} bytes.`, true);
+    return false;
+  }
+
+  // iterate and write bits
+  let bitIndex = 0;
+  for(let i = 0; i < data.length && bitIndex < payload.length; i += 4){
+    // R (i), G (i+1), B (i+2). Skip alpha (i+3)
+    for(let channel = 0; channel < 3 && bitIndex < payload.length; channel++){
+      const idx = i + channel;
+      // set LSB to payload bit
+      data[idx] = (data[idx] & 0xFE) | payload[bitIndex];
+      bitIndex++;
+    }
+  }
+
+  // put pixels back and update canvas
+  ctx.putImageData(imgData, 0, 0);
+  setInfo(`Encoded ${messageLengthBytes} bytes -> used ${payload.length} bits. Image updated (download available).`);
+  return true;
+}
+
+/* Decode function */
+function decodeMessageFromCanvas(){
+  if(!canvas.width || !canvas.height){
+    setInfo('No image on canvas to decode from.', true);
+    return null;
+  }
+  const imgData = ctx.getImageData(0,0,canvas.width,canvas.height);
+  const data = imgData.data;
+
+  // Read first 32 bits to get length (in bytes)
+  const lengthBits = [];
+  let readBits = 0;
+  let ptr = 0;
+
+  while(readBits < 32 && ptr < data.length){
+    for(let ch = 0; ch < 3 && readBits < 32; ch++){
+      lengthBits.push(data[ptr + ch] & 1);
+      readBits++;
+    }
+    ptr += 4;
+  }
+
+  if(lengthBits.length < 32){
+    setInfo('Image does not contain encoded data (not enough bits for length).', true);
+    return null;
+  }
+
+  const messageLengthBytes = bitsToNumber(lengthBits);
+  const totalMessageBits = messageLengthBytes * 8;
+  if(messageLengthBytes === 0){
+    setInfo('Decoded message length is 0 bytes.');
+    return '';
+  }
+
+  // Safety: ensure capacity
+  const capacityBits = canvas.width * canvas.height * 3 - 32;
+  if(totalMessageBits > capacityBits){
+    setInfo('Stored length claims more bits than image can hold — likely not encoded or corrupted.', true);
+    return null;
+  }
+
+  const messageBits = [];
+  let collected = 0;
+  // continue from where we left off (ptr points after length read)
+  while(collected < totalMessageBits && ptr < data.length){
+    for(let ch = 0; ch < 3 && collected < totalMessageBits; ch++){
+      messageBits.push(data[ptr + ch] & 1);
+      collected++;
+    }
+    ptr += 4;
+  }
+
+  if(messageBits.length < totalMessageBits){
+    setInfo('Image does not contain full message bits (truncated).', true);
+    return null;
+  }
+
+  const message = bitsToText(messageBits);
+  setInfo(`Decoded message — ${messageLengthBytes} bytes.`);
+  return message;
+}
+
+/* Download canvas as PNG */
+function downloadCanvas(filename = 'encoded-image.png'){
+  canvas.toBlob((blob) => {
+    const a = document.createElement('a');
+    a.download = filename;
+    a.href = URL.createObjectURL(blob);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=> URL.revokeObjectURL(a.href), 2000);
+  }, 'image/png');
+}
+
+/* Event handlers */
+encodeBtn.addEventListener('click', () => {
+  const message = secretEl.value || '';
+  if(!message){
+    setInfo('Please enter a message to encode.', true);
+    return;
+  }
+  const ok = encodeMessageToCanvas(message);
+  if(ok) {
+    downloadCanvas('stego-image.png');
+  }
+});
+
+decodeBtn.addEventListener('click', () => {
+  const decoded = decodeMessageFromCanvas();
+  if(decoded === null) return;
+  if(decoded === ''){
+    setInfo('Message decoded is empty.');
+    secretEl.value = '';
+  } else {
+    secretEl.value = decoded;
+    setInfo('Message decoded and placed in the text area.');
+  }
+});
+
+/* Clear: reset UI and canvas */
+clearBtn.addEventListener('click', () => {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  canvas.width = canvas.height = 0;
+  imgInput.value = '';
+  encodedInput.value = '';
+  secretEl.value = '';
+  currentImage = new Image();
+  setInfo('Cleared.');
+});
+
+/* initial state */
+setInfo('No image loaded.');
+  </script>
+</body>
+</html>
